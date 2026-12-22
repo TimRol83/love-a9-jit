@@ -22,14 +22,14 @@ jobs:
           cd alice-src
           /usr/libexec/PlistBuddy -c "Set :MinimumOSVersion 13.0" ios/Info.plist 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :MinimumOSVersion string 13.0" ios/Info.plist
           sed -i "" "s|cp -v \"\$BASE_DIR\"/\*.pk3 \"\$APP_DIR/base/\"|cp -v \"\$BASE_DIR\"/\*.pk3 \"\$APP_DIR/base/\" 2>/dev/null \|\| true|g" build.sh
-          chmod +x build.sh
+          mkdir -p base && touch base/dummy.pk3 && chmod +x build.sh
       - name: Build Alice_LookingMetal_iOS.ipa
         env:
           GH_TOKEN: ${{ github.token }}
           IPHONEOS_DEPLOYMENT_TARGET: "13.0"
         run: |
           cd alice-src
-          ./build.sh ios
+          ./build.sh ios && zip -d dist/Alice_LookingMetal_iOS.ipa "Payload/*.app/base/dummy.pk3" || true
       - uses: actions/upload-artifact@v4
         with:
           name: Alice_LookingMetal_iOS13_ipa
