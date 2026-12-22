@@ -17,7 +17,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh repo clone cloverfield11/LookingMetal alice-src -- --depth 1
-      - name: Patch iOS 15 Compatibility, Case-Insensitive Base & Safe Startup
+      - name: Patch iOS 15 Compatibility, Case-Insensitive Base & Panic Logger
         run: |
           cd alice-src
           PLIST="ios/Info.plist"
@@ -73,21 +73,15 @@ jobs:
           }
           OBJC
 
-          python3 - << "PY2"
+          python3 - << "PY"
           p = "third_party/miniquad/src/native/ios.rs"
           s = open(p, "r", encoding="utf-8").read()
-          s = s.replace("setPreferredFramesPerSecond: 120", "setPreferredFramesPerSecond: 60")
           old_hook = "let _: () = frameworks::NSLog(nsstring);"
-          new_hook = """let _: () = frameworks::NSLog(nsstring);
-              if let Ok(home) = std::env::var("HOME") {
-                  use std::io::Write;
-                  if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(format!("{}/Documents/LookingMetal.log", home)) {
-                      let _ = writeln!(f, "PANIC_DETAIL: {:?}", info);
-                  }
-              }"""
+          new_hook = "let _: () = frameworks::NSLog(nsstring); if let Ok(h) = std::env::var(\"HOME\") { use std::io::Write; if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(format!(\"{}/Documents/LookingMetal.log\", h)) { let _ = writeln!(f, \"PANIC_DETAIL: {:?}\", info); } }"
           assert old_hook in s
           open(p, "w", encoding="utf-8").write(s.replace(old_hook, new_hook, 1))
-          PY2
+          PY
+
           sed -i "" "s|cp -v \"\$BASE_DIR\"/\*.pk3 \"\$APP_DIR/base/\"|cp -v \"\$BASE_DIR\"/\*.pk3 \"\$APP_DIR/base/\" 2>/dev/null \|\| true|g" build.sh
           mkdir -p base && touch base/dummy.pk3 && chmod +x build.sh
       - name: Build Alice_LookingMetal_iOS.ipa
@@ -96,7 +90,8 @@ jobs:
           IPHONEOS_DEPLOYMENT_TARGET: "13.0"
         run: |
           cd alice-src
-          ./build.sh ios && zip -d dist/Alice_LookingMetal_iOS.ipa "Payload/*.app/base/dummy.pk3" || true
+          ./build.sh ios
+          zip -d dist/Alice_LookingMetal_iOS.ipa "Payload/*.app/base/dummy.pk3" || true
       - uses: actions/upload-artifact@v4
         with:
           name: Alice_LookingMetal_iOS13_ipa
