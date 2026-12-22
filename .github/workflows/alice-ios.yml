@@ -16,7 +16,7 @@ jobs:
           rustup target add aarch64-apple-ios
       - name: Checkout LookingMetal
         run: |
-          gh repo clone cloverfield11/LookingMetal alice-src -- --depth 1
+          git clone --depth 1 https://github.com alice-src
       - name: Patch for iOS 13.0 & empty base pk3
         run: |
           cd alice-src
