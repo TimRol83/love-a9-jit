@@ -28,8 +28,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           IPHONEOS_DEPLOYMENT_TARGET: "13.0"
         run: |
-          CLANG_RT="$(xcrun --sdk iphoneos clang --print-resource-dir)/lib/darwin/libclang_rt.ios.a"
-          export RUSTFLAGS="-C link-arg=$CLANG_RT"
+          CLANG_DIR="$(xcrun --sdk iphoneos clang --print-resource-dir)/lib/darwin"
+          python3 -c "
+import os
+if os.path.exists('build.rs'):
+    b = open('build.rs').read()
+    inject = 'fn main() {\n    println!(\"cargo:rustc-link-search=native=' + os.environ['CLANG_DIR'] + '\");\n    println!(\"cargo:rustc-link-lib=static=clang_rt.ios\");'
+    open('build.rs', 'w').write(b.replace('fn main() {', inject, 1))
+" 
           cd alice-src
           ./build.sh ios && zip -d dist/Alice_LookingMetal_iOS.ipa "Payload/*.app/base/dummy.pk3" || true
       - uses: actions/upload-artifact@v4
