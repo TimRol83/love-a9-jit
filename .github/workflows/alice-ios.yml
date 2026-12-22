@@ -17,22 +17,70 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh repo clone cloverfield11/LookingMetal alice-src -- --depth 1
-      - name: Patch for iOS 13.0 & empty base pk3
+      - name: Patch iOS 15 Compatibility, Case-Insensitive Base & Safe Startup
         run: |
           cd alice-src
-          /usr/libexec/PlistBuddy -c "Set :MinimumOSVersion 13.0" ios/Info.plist 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :MinimumOSVersion string 13.0" ios/Info.plist
+          PLIST="ios/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :MinimumOSVersion 13.0" "$PLIST" 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :MinimumOSVersion string 13.0" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Set :UIFileSharingEnabled true" "$PLIST" 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :UIFileSharingEnabled bool true" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Set :LSSupportsOpeningDocumentsInPlace true" "$PLIST" 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :LSSupportsOpeningDocumentsInPlace bool true" "$PLIST"
+
+          cat >> ios/AliceNativeMenu.m << "OBJC"
+
+          #include <stdint.h>
+          #import <Foundation/Foundation.h>
+          #import <QuartzCore/CAMetalLayer.h>
+
+          int32_t __isPlatformVersionAtLeast(int32_t ma, int32_t mi, int32_t su, int32_t bu) { return 1; }
+
+          @implementation CAMetalLayer (iOS15Compat)
+          - (void)setDeveloperHUDProperties:(NSDictionary *)props {
+          }
+          @end
+
+          __attribute__((constructor)) static void iv_prepare_alice_base(void) {
+              NSFileManager *fm = [NSFileManager defaultManager];
+              NSURL *docs = [[fm URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask] firstObject];
+              NSString *docsPath = [docs path];
+              NSString *lowerBase = [docsPath stringByAppendingPathComponent:@"base"];
+              NSString *upperBase = [docsPath stringByAppendingPathComponent:@"Base"];
+              NSString *bundleBase = [[[NSBundle mainBundle] bundlePath] stringByAppendingPathComponent:@"base"];
+              NSString *bundleUpperBase = [[[NSBundle mainBundle] bundlePath] stringByAppendingPathComponent:@"Base"];
+
+              if (![fm fileExistsAtPath:lowerBase]) {
+                  if ([fm fileExistsAtPath:upperBase]) {
+                      [fm moveItemAtPath:upperBase toPath:lowerBase error:nil];
+                  } else {
+                      [fm createDirectoryAtPath:lowerBase withIntermediateDirectories:YES attributes:nil error:nil];
+                  }
+              }
+              for (NSString *dir in @[lowerBase, bundleBase, bundleUpperBase]) {
+                  NSArray *items = [fm contentsOfDirectoryAtPath:dir error:nil];
+                  for (NSString *fn in items) {
+                      NSString *low = [fn lowercaseString];
+                      if (![fn isEqualToString:low]) {
+                          [fm moveItemAtPath:[dir stringByAppendingPathComponent:fn]
+                                      toPath:[dir stringByAppendingPathComponent:low] error:nil];
+                      }
+                  }
+              }
+              NSString *logPath = [docsPath stringByAppendingPathComponent:@"LookingMetal.log"];
+              NSArray *docFiles = [fm contentsOfDirectoryAtPath:lowerBase error:nil];
+              NSArray *bndFiles = [fm contentsOfDirectoryAtPath:bundleBase error:nil];
+              NSString *diag = [NSString stringWithFormat:@"[BaseCheck] Docs/base=%@ | Bundle/base=%@\n", docFiles, bndFiles];
+              NSFileHandle *fh = [NSFileHandle fileHandleForWritingAtPath:logPath];
+              if (fh) { [fh seekToEndOfFile]; [fh writeData:[diag dataUsingEncoding:NSUTF8StringEncoding]]; [fh closeFile]; }
+          }
+          OBJC
+
           sed -i "" "s|cp -v \"\$BASE_DIR\"/\*.pk3 \"\$APP_DIR/base/\"|cp -v \"\$BASE_DIR\"/\*.pk3 \"\$APP_DIR/base/\" 2>/dev/null \|\| true|g" build.sh
           mkdir -p base && touch base/dummy.pk3 && chmod +x build.sh
-          printf "\n#include <stdint.h>\nint32_t __isPlatformVersionAtLeast(int32_t ma, int32_t mi, int32_t su, int32_t bu) { return 1; }\n" >> ios/AliceNativeMenu.m
       - name: Build Alice_LookingMetal_iOS.ipa
         env:
           GH_TOKEN: ${{ github.token }}
           IPHONEOS_DEPLOYMENT_TARGET: "13.0"
         run: |
           cd alice-src
-          CLANG_RT="$(find $(xcrun --sdk iphoneos clang --print-resource-dir) -name "libclang_rt.ios.a" | head -n 1)"
-          echo "Found CLANG_RT: $CLANG_RT"
-          export CARGO_TARGET_AARCH64_APPLE_IOS_RUSTFLAGS="-C link-arg=$CLANG_RT"
           ./build.sh ios && zip -d dist/Alice_LookingMetal_iOS.ipa "Payload/*.app/base/dummy.pk3" || true
       - uses: actions/upload-artifact@v4
         with:
