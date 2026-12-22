@@ -23,6 +23,7 @@ jobs:
           /usr/libexec/PlistBuddy -c "Set :MinimumOSVersion 13.0" ios/Info.plist 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :MinimumOSVersion string 13.0" ios/Info.plist
           sed -i "" "s|cp -v \"\$BASE_DIR\"/\*.pk3 \"\$APP_DIR/base/\"|cp -v \"\$BASE_DIR\"/\*.pk3 \"\$APP_DIR/base/\" 2>/dev/null \|\| true|g" build.sh
           mkdir -p base && touch base/dummy.pk3 && chmod +x build.sh
+          printf "\n#include <stdint.h>\nint32_t __isPlatformVersionAtLeast(int32_t ma, int32_t mi, int32_t su, int32_t bu) { return 1; }\n" >> ios/AliceNativeMenu.m
       - name: Build Alice_LookingMetal_iOS.ipa
         env:
           GH_TOKEN: ${{ github.token }}
