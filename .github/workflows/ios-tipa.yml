@@ -42,7 +42,8 @@ jobs:
       - name: Package IPA with JIT Entitlements
         run: |
           brew list ldid >/dev/null 2>&1 || brew install ldid
-          APP=$(find build -name "*.app" -path "*-Release-iphoneos*" | head -n 1)
+          APP=$(find build -name "*.app" | head -n 1)
+          echo "Found APP: $APP"
           STAGE="dist/stage"
           rm -rf "$STAGE"; mkdir -p "$STAGE/Payload"
           ditto "$APP" "$STAGE/Payload/love.app"
