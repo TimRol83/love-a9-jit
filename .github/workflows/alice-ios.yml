@@ -17,25 +17,21 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh repo clone cloverfield11/LookingMetal alice-src -- --depth 1
-      - name: Patch for iOS 13.0 & empty base pk3
+      - name: Patch for iOS 13.0, clang_rt & empty base pk3
         run: |
           cd alice-src
           /usr/libexec/PlistBuddy -c "Set :MinimumOSVersion 13.0" ios/Info.plist 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :MinimumOSVersion string 13.0" ios/Info.plist
           sed -i "" "s|cp -v \"\$BASE_DIR\"/\*.pk3 \"\$APP_DIR/base/\"|cp -v \"\$BASE_DIR\"/\*.pk3 \"\$APP_DIR/base/\" 2>/dev/null \|\| true|g" build.sh
           mkdir -p base && touch base/dummy.pk3 && chmod +x build.sh
+          CLANG_DIR="$(xcrun --sdk iphoneos clang --print-resource-dir)/lib/darwin"
+          if [ -f build.rs ]; then
+            sed -i "" "s|fn main() {|fn main() { println!(\"cargo:rustc-link-search=native=$CLANG_DIR\"); println!(\"cargo:rustc-link-lib=static=clang_rt.ios\");|" build.rs
+          fi
       - name: Build Alice_LookingMetal_iOS.ipa
         env:
           GH_TOKEN: ${{ github.token }}
           IPHONEOS_DEPLOYMENT_TARGET: "13.0"
         run: |
-          CLANG_DIR="$(xcrun --sdk iphoneos clang --print-resource-dir)/lib/darwin"
-          python3 -c "
-import os
-if os.path.exists('build.rs'):
-    b = open('build.rs').read()
-    inject = 'fn main() {\n    println!(\"cargo:rustc-link-search=native=' + os.environ['CLANG_DIR'] + '\");\n    println!(\"cargo:rustc-link-lib=static=clang_rt.ios\");'
-    open('build.rs', 'w').write(b.replace('fn main() {', inject, 1))
-" 
           cd alice-src
           ./build.sh ios && zip -d dist/Alice_LookingMetal_iOS.ipa "Payload/*.app/base/dummy.pk3" || true
       - uses: actions/upload-artifact@v4
