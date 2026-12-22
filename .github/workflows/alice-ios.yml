@@ -9,7 +9,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   build-alice:
-    runs-on: macos-latest
+    runs-on: macos-26
     steps:
       - name: Install Rust iOS target
         run: rustup target add aarch64-apple-ios
@@ -17,22 +17,21 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh repo clone cloverfield11/LookingMetal alice-src -- --depth 1
-      - name: Patch for iOS 13.0, clang_rt & empty base pk3
+      - name: Patch for iOS 13.0 & empty base pk3
         run: |
           cd alice-src
           /usr/libexec/PlistBuddy -c "Set :MinimumOSVersion 13.0" ios/Info.plist 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :MinimumOSVersion string 13.0" ios/Info.plist
           sed -i "" "s|cp -v \"\$BASE_DIR\"/\*.pk3 \"\$APP_DIR/base/\"|cp -v \"\$BASE_DIR\"/\*.pk3 \"\$APP_DIR/base/\" 2>/dev/null \|\| true|g" build.sh
           mkdir -p base && touch base/dummy.pk3 && chmod +x build.sh
-          CLANG_DIR="$(xcrun --sdk iphoneos clang --print-resource-dir)/lib/darwin"
-          if [ -f build.rs ]; then
-            sed -i "" "s|fn main() {|fn main() { println!(\"cargo:rustc-link-search=native=$CLANG_DIR\"); println!(\"cargo:rustc-link-lib=static=clang_rt.ios\");|" build.rs
-          fi
       - name: Build Alice_LookingMetal_iOS.ipa
         env:
           GH_TOKEN: ${{ github.token }}
           IPHONEOS_DEPLOYMENT_TARGET: "13.0"
         run: |
           cd alice-src
+          CLANG_RT="$(find $(xcrun --sdk iphoneos clang --print-resource-dir) -name "libclang_rt.ios.a" | head -n 1)"
+          echo "Found CLANG_RT: $CLANG_RT"
+          export CARGO_TARGET_AARCH64_APPLE_IOS_RUSTFLAGS="-C link-arg=$CLANG_RT"
           ./build.sh ios && zip -d dist/Alice_LookingMetal_iOS.ipa "Payload/*.app/base/dummy.pk3" || true
       - uses: actions/upload-artifact@v4
         with:
