@@ -1,0 +1,37 @@
+name: Build American McGee Alice iOS IPA (iOS 13+)
+on:
+  push:
+    paths:
+      - ".github/workflows/alice-ios.yml"
+  workflow_dispatch:
+concurrency:
+  group: build-alice-ios
+  cancel-in-progress: true
+jobs:
+  build-alice:
+    runs-on: macos-latest
+    steps:
+      - name: Install Rust iOS target
+        run: |
+          rustup target add aarch64-apple-ios
+      - name: Checkout LookingMetal
+        run: |
+          gh repo clone cloverfield11/LookingMetal alice-src -- --depth 1
+      - name: Patch for iOS 13.0 & empty base pk3
+        run: |
+          cd alice-src
+          /usr/libexec/PlistBuddy -c "Set :MinimumOSVersion 13.0" ios/Info.plist 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :MinimumOSVersion string 13.0" ios/Info.plist
+          sed -i "" "s|cp -v \"\$BASE_DIR\"/\*.pk3 \"\$APP_DIR/base/\"|cp -v \"\$BASE_DIR\"/\*.pk3 \"\$APP_DIR/base/\" 2>/dev/null \|\| true|g" build.sh
+          chmod +x build.sh
+      - name: Build Alice_LookingMetal_iOS.ipa
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IPHONEOS_DEPLOYMENT_TARGET: "13.0"
+        run: |
+          cd alice-src
+          ./build.sh ios
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Alice_LookingMetal_iOS13_ipa
+          path: alice-src/dist/Alice_LookingMetal_iOS.ipa
+          if-no-files-found: error
