@@ -1,0 +1,75 @@
+name: Build LOVE 11.4 iOS IPA (ARM64 GC64)
+on:
+  push:
+    paths:
+      - ".github/workflows/love114-ios.yml"
+  workflow_dispatch:
+concurrency:
+  group: build-love114-ios
+  cancel-in-progress: true
+jobs:
+  build-love114:
+    runs-on: macos-26
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout LOVE 11.4
+        run: |
+          gh repo clone love2d/love love-src -- --depth 1 --branch 11.4
+      - name: Fetch love-apple-dependencies & Build LuaJIT 2.1 (GC64)
+        run: |
+          gh repo clone love2d/love-apple-dependencies /tmp/love-deps -- --depth 1 --branch 11.x || gh repo clone love2d/love-apple-dependencies /tmp/love-deps -- --depth 1
+          mkdir -p love-src/platform/xcode/ios
+          cp -R /tmp/love-deps/iOS/libraries love-src/platform/xcode/ios/libraries
+          cp -R /tmp/love-deps/shared love-src/platform/xcode/shared 2>/dev/null || true
+
+          gh repo clone LuaJIT/LuaJIT /tmp/luajit-src -- --depth 1 --branch v2.1
+          export MACOSX_DEPLOYMENT_TARGET=11.0
+          ISDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          make -C /tmp/luajit-src clean
+          make -C /tmp/luajit-src -j$(sysctl -n hw.ncpu) \
+            HOST_CC="clang -arch arm64" \
+            CROSS="$(dirname $(xcrun --sdk iphoneos -f clang))/" \
+            CC="clang" \
+            TARGET_FLAGS="-arch arm64 -isysroot $ISDK -miphoneos-version-min=13.0" \
+            TARGET_SYS=iOS \
+            XCFLAGS="-DLUAJIT_DISABLE_JIT=1" \
+            BUILDMODE=static
+          find love-src/platform/xcode -name "libluajit.a" -exec cp -f /tmp/luajit-src/src/libluajit.a {} \;
+      - name: Build love-ios (11.4)
+        run: |
+          xcodebuild -project love-src/platform/xcode/love.xcodeproj -target love-ios -configuration Release -sdk iphoneos -arch arm64 IPHONEOS_DEPLOYMENT_TARGET=13.0 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO SYMROOT="$PWD/build" build
+      - name: Package IPA with Clean Entitlements
+        run: |
+          brew list ldid >/dev/null 2>&1 || brew install ldid
+          APP=$(find build -name "*.app" | head -n 1)
+          STAGE="dist/stage"
+          rm -rf "$STAGE"; mkdir -p "$STAGE/Payload"
+          ditto "$APP" "$STAGE/Payload/love.app"
+          A="$STAGE/Payload/love.app"
+          find "$A" -name "_CodeSignature" -type d -prune -exec rm -rf {} +
+          rm -f "$A/embedded.mobileprovision"
+
+          cat > /tmp/clean.entitlements << "PLIST"
+          <?xml version="1.0" encoding="UTF-8"?>
+          <plist version="1.0">
+          <dict>
+            <key>get-task-allow</key>
+            <true/>
+          </dict>
+          </plist>
+          PLIST
+
+          while IFS= read -r f; do
+            if file "$f" | grep -q "Mach-O" && [ "$f" != "$A/love" ]; then
+              ldid -S "$f"
+            fi
+          done < <(find "$A" -type f \( -name "*.dylib" -o -perm -u+x \))
+          ldid -S/tmp/clean.entitlements "$A/love"
+          (cd "$STAGE" && zip -qry -9 "../love-11.4-ios13-arm64.ipa" Payload)
+          rm -rf "$STAGE"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: love-11.4-ios13-arm64-ipa
+          path: dist/love-11.4-ios13-arm64.ipa
+          if-no-files-found: error
