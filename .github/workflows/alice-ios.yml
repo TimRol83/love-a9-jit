@@ -12,13 +12,11 @@ jobs:
     runs-on: macos-latest
     steps:
       - name: Install Rust iOS target
-        run: |
-          rustup target add aarch64-apple-ios
+        run: rustup target add aarch64-apple-ios
       - name: Checkout LookingMetal
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh repo clone cloverfield11/LookingMetal alice-src -- --depth 1
-        run: |
       - name: Patch for iOS 13.0 & empty base pk3
         run: |
           cd alice-src
